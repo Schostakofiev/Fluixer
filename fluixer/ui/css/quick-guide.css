@@ -1,12 +1,33 @@
 /* On-demand guide: isolated from the application layout and input controls. */
-#tour-help { position:fixed; right:18px; bottom:18px; z-index:20; background:var(--bg); border:1px solid var(--line-2); font:500 20px var(--f-mono); }
+#tour-help {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 20;
+  background: var(--bg);
+}
+#help-options {
+  position: fixed;
+  inset: auto 18px 58px auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+#help-options:popover-open { display: grid; }
+#help-options a.btn {
+  line-height: normal;
+  text-decoration: none;
+}
 #quick-guide { position:fixed; inset:0; width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:transparent; color:var(--primary); overflow:hidden; }
 #quick-guide::backdrop { background:transparent; }
 #quick-guide .tour-spotlight { position:absolute; border:1px solid var(--primary); border-radius:var(--r-md); box-shadow:0 0 0 200vmax #0008; pointer-events:none; }
 #quick-guide .tour-card { position:absolute; box-sizing:border-box; max-height:calc(100dvh - 24px); overflow:auto; padding:24px; background:var(--surface); border:1px solid var(--line-2); border-radius:var(--r-md); box-shadow:0 16px 60px #0003; }
 #quick-guide .tour-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; font:11px var(--f-mono); letter-spacing:.1em; }
 #tour-help,
-#quick-guide .btn-icon {
+#quick-guide .btn-icon:not(.reset-button) {
   box-sizing: border-box;
   width: 32px;
   height: 32px;
@@ -25,7 +46,7 @@
   height: 16px;
   flex: 0 0 16px;
 }
-#quick-guide .tour-progress { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; height:2px; margin:10px 0 16px; }
+#quick-guide .tour-progress { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; height:2px; margin:10px 0 16px; }
 #quick-guide .tour-progress span { background:var(--line); }
 #quick-guide .tour-progress .is-complete { background:var(--display); }
 #quick-guide h2 { font:400 28px var(--f-display); margin:0 0 14px; }
@@ -45,8 +66,17 @@
 #quick-guide .tour-target { position:fixed; box-sizing:border-box; border:2px solid var(--accent); border-radius:0; pointer-events:none; z-index:9; }
 #quick-guide .tour-cursor[hidden], #quick-guide .tour-target[hidden] { display:none; }
 /* Auto-open guide copy: retain original typography and options, not the closed pill shape. */
-#quick-guide .tour-select-list { box-sizing:border-box; z-index:8; border:1px solid #888; border-radius:0; background:#fff; background-image:none; padding:0; box-shadow:0 3px 8px #0003; color:#111; pointer-events:none; }
-#quick-guide .tour-select-list option { padding:6px 10px; min-height:28px; box-sizing:border-box; }
+#quick-guide .tour-select-list {
+  box-sizing: border-box;
+  border: 1px solid #888;
+  border-radius: 0;
+  background: #fff;
+  padding: 0;
+  box-shadow: 0 3px 8px #0003;
+  color: #111;
+}
+#quick-guide .tour-select-list { z-index: 8; pointer-events: none; }
+#quick-guide .tour-select-list option { padding: 6px 10px; min-height: 28px; box-sizing: border-box; }
 
 /* Reserve the photo stage before import so loading and marking never move it. */
 #calibration-dialog.tour-photo-active {

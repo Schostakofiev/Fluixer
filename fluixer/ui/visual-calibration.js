@@ -25,7 +25,122 @@
     }
     return out;
   }
-  function detect(data, w, h, settings = defaults) {
+  // Refraction can leave a dark rim beyond the last pixel that matches the liquid hue.
+  // Follow the transition into the adjacent gas, using the gas on this scanline as reference.
+  function tipEdge(data, w, y, edge, height) {
+    const span = Math.min(Math.round(height * .65), Math.round(w * .025));
+    if (span < 3 || edge + span + 3 >= w) return edge;
+    const rgba = x => (y*w+x)*4;
+    const gas = [0,0,0];
+    for (let x=edge+span; x<=edge+span+2; x++) {
+      const k=rgba(x);
+      if (data[k+3]<128) return edge;
+      for (let c=0; c<3; c++) gas[c] += data[k+c]/3;
+    }
+    function distanceToGas(x) {
+      const k=rgba(x);
+      return Math.hypot(data[k]-gas[0], data[k+1]-gas[1], data[k+2]-gas[2]);
+    }
+    let best=edge, score=18;
+    for (let x=Math.max(2,edge-Math.round(span*.45)); x<edge+span; x++) {
+      if (data[rgba(x)+3] < 128) break;
+      const left = (distanceToGas(x) + distanceToGas(x - 2)) / 2;
+      const right = (distanceToGas(x + 1) + distanceToGas(x + 3)) / 2;
+      const transition=left-right;
+      if (transition > score && right < left * .65) {
+        best = x;
+        score = transition;
+      }
+    }
+    return best;
+  }
+
+  // Find the dark interfaces between adjacent turns in a connected color patch.
+  function splitBands(data, w, indices, top, bottom, minArea, points) {
+    const rows = Array.from({ length: bottom - top + 1 }, () => ({ left: w, right: -1, count: 0, light: 0, samples: 0 }));
+    for (const i of indices) {
+      const x = i % w, row = rows[Math.floor(i / w) - top];
+      row.left = Math.min(row.left, x);
+      row.right = Math.max(row.right, x);
+      row.count++;
+    }
+    for (const i of indices) {
+      const x = i % w, row = rows[Math.floor(i / w) - top];
+      if (x < row.left + (row.right - row.left) * .2 || x > row.right - (row.right - row.left) * .2) continue;
+      const k = i * 4;
+      row.light += Math.max(data[k], data[k+1], data[k+2]);
+      row.samples++;
+    }
+    const light = rows.map(row => row.light / (row.samples || 1));
+    const width = median(rows.map(row => row.count));
+    const reach = Math.max(4, Math.min(Math.round(width / 2), Math.ceil(w * .06)));
+    const valleys = [];
+    for (let i = 2; i + 2 < rows.length; i++) {
+      if (light[i] > light[i-1] || light[i] >= light[i+1]) continue;
+      let before = light[i], after = before;
+      for (let j = 1; j <= reach; j++) {
+        if (i-j >= 0) before = Math.max(before, light[i-j]);
+        if (i+j < rows.length) after = Math.max(after, light[i+j]);
+      }
+      const depth = Math.min(before, after) - light[i];
+      if (depth >= 17 && rows[i].count >= width * .3) valleys.push({i, depth});
+    }
+    const cuts = [];
+    const separation = Math.max(4, Math.min(width * .13, w * .014));
+    for (const {i} of valleys.sort((a,b) => b.depth-a.depth)) {
+      if (i < separation || rows.length-i < separation || cuts.some(j => Math.abs(i-j) < separation)) continue;
+      cuts.push(i);
+    }
+    cuts.sort((a,b) => a-b);
+    let start = 0;
+    for (const end of [...cuts, rows.length]) {
+      const band = rows.slice(start,end), area = band.reduce((sum,row) => sum+row.count,0);
+      if (area >= minArea) {
+        // Avoid mixing adjacent turns where a horizontal dividing line crosses a sloping end.
+        const height = band.length, margin = Math.floor(height * .18);
+        const middle = band.slice(margin, height-margin);
+        const edges = middle.map((row,j) => ({
+          x: tipEdge(data, w, top+start+margin+j, row.right, height),
+          y: top+start+margin+j
+        }));
+        const sorted = edges.map(p=>p.x).sort((a,b)=>a-b);
+        const x = sorted[Math.floor((sorted.length-1)*.70)];
+        const near = edges.filter(p=>Math.abs(p.x-x) <= Math.max(2,height*.15));
+        points.push({x, y: median(near.map(p=>p.y)), left: Math.min(...band.map(r=>r.left)), top: top+start, bottom: top+end-1, area});
+      }
+      start = end;
+    }
+  }
+  // One calibration series is made up of neighboring horizontal marks of comparable size.
+  function rowSeries(points) {
+    const bands = points.filter(p => p.x-p.left+1 >= 1.25*(p.bottom-p.top+1));
+    const paths = [];
+    for (const [i,p] of bands.entries()) {
+      let previous = -1, length = 1;
+      const width = p.x-p.left+1, height = p.bottom-p.top+1;
+      for (let j=i-1; j>=0; j--) {
+        const q=bands[j], qw=q.x-q.left+1, qh=q.bottom-q.top+1, dy=p.y-q.y;
+        if (dy<=0 || dy<Math.min(qh,height)*.5 || dy>Math.max(qh,height)*6 ||
+            Math.abs(q.x-p.x)>Math.max(qw,width)*1.4 || Math.min(width,qw)<Math.max(width,qw)*.42 ||
+            Math.min(height,qh)<Math.max(height,qh)*.32) continue;
+        if (paths[j].length >= length) {
+          previous = j;
+          length = paths[j].length + 1;
+        }
+      }
+      paths.push({previous,length});
+    }
+    if (!bands.length) return [];
+    let k=paths.reduce((best,v,i)=>v.length>paths[best].length?i:best,0);
+    const series=[];
+    while (k >= 0) {
+      series.push(bands[k]);
+      k = paths[k].previous;
+    }
+    return series.reverse();
+  }
+
+  function colorBands(data, w, h, settings) {
     const p = { ...defaults, ...settings };
     if (![w, h].every(v => Number.isInteger(v) && v > 0) || data.length !== w * h * 4) throw Error('Invalid photo');
     if (p.hLow > p.hHigh) throw Error('Hue minimum must not exceed hue maximum');
@@ -40,19 +155,24 @@
     const seen = new Uint8Array(w * h), queue = new Int32Array(w * h), points = [];
     for (let i = 0; i < mask.length; i++) {
       if (!mask[i] || seen[i]) continue;
-      let head = 0, tail = 1, left = w, right = 0, top = h, bottom = 0;
+      let head = 0, tail = 1, top = h, bottom = 0;
       queue[0] = i; seen[i] = 1;
       while (head < tail) {
         const j = queue[head++], x = j % w, y = Math.floor(j / w);
-        left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           const nx = x + dx, ny = y + dy, k = ny * w + nx;
           if (nx >= 0 && nx < w && ny >= 0 && ny < h && mask[k] && !seen[k]) { seen[k] = 1; queue[tail++] = k; }
         }
       }
-      if (tail >= p.minArea) points.push({ x: right, y: (top + bottom) / 2, left, top, bottom, area: tail });
+      if (tail >= p.minArea) splitBands(data, w, queue.subarray(0, tail), top, bottom, p.minArea, points);
     }
     return points.sort((a, b) => a.y - b.y);
+  }
+  function detect(data, w, h, settings = defaults) {
+    const points = colorBands(data, w, h, settings);
+    const series = rowSeries(points);
+    return series.length >= 3 ? series : points;
   }
   const hueDistance = (a,b) => Math.min(Math.abs(a-b),180-Math.abs(a-b));
   function autoSettings(data, w, h) {
@@ -76,7 +196,7 @@
     }
     // Evaluate repeated horizontal components on a small image so a large colored
     // background does not automatically win over the liquid color.
-    const ratio=Math.min(1,400/Math.max(w,h)),sw=Math.max(1,Math.round(w*ratio)),sh=Math.max(1,Math.round(h*ratio));
+    const ratio=Math.min(1,600/Math.max(w,h)),sw=Math.max(1,Math.round(w*ratio)),sh=Math.max(1,Math.round(h*ratio));
     const reduced=new Uint8ClampedArray(sw*sh*4);
     for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){
       const src=(Math.min(h-1,Math.floor(y/ratio))*w+Math.min(w-1,Math.floor(x/ratio)))*4;
@@ -89,10 +209,10 @@
       const base={...defaults,hCenter:peak,hRadius:6,
         sLow:Math.max(30,Math.round(quantile(1,.2)*.7)),vLow:Math.max(20,Math.round(quantile(2,.2)*.7)),
         minArea:Math.max(9,Math.round(w*h*.00002)),closeK:0};
-      const rows=detect(reduced,sw,sh,{...base,minArea:Math.max(6,Math.round(base.minArea*ratio*ratio))})
+      const rows=colorBands(reduced,sw,sh,{...base,minArea:Math.max(6,Math.round(base.minArea*ratio*ratio))})
         .filter(p=>p.x-p.left>=(p.bottom-p.top+1)*1.5 && p.bottom-p.top<sh*.15 && p.area<sw*sh*.15);
-      const spread=rows.length>1?(rows.at(-1).y-rows[0].y)/sh:0;
-      const score=(rows.length>=2 ? 1000+rows.length*20+spread*100 : 0)+scores[peak]/samples.length;
+      const series = rowSeries(rows);
+      const score = (series.length >= 2 ? series.length * Math.sqrt(median(series.map(p=>p.area))) * quantile(2, .6) / 255 : 0) + scores[peak]/samples.length;
       if(!best||score>best.score)best={base,score};
     }
     const base=best?.base||{...defaults};

@@ -9,9 +9,10 @@ const root=path.resolve(__dirname,'..');
   server=spawn(process.env.FLUIXER_TEST_PYTHON||'python',['-B','-m','fluixer.webapp','--port','0','--no-browser'],{cwd:root,windowsHide:true,stdio:['ignore','pipe','pipe']});
   const url=await new Promise((resolve,reject)=>{let out='';const timer=setTimeout(()=>reject(Error('Server startup timed out')),15000);server.once('error',e=>{clearTimeout(timer);reject(e)});server.once('exit',code=>reject(Error('Server exited '+code)));server.stdout.on('data',buf=>{out+=buf;const m=out.match(/http:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});server.stderr.on('data',b=>process.stderr.write(b));});
   browser=await chromium.launch({headless:true,...(process.env.BROWSER_CHANNEL?{channel:process.env.BROWSER_CHANNEL}:{})});
-  async function scenario(name,test){
+  async function scenario(name,test,firstVisit=false){
    const page=await browser.newPage({viewport:{width:1400,height:950}}),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
+   if(!firstVisit)await page.addInitScript(()=>localStorage.setItem('fluixer.guide.seen','1'));
    await page.goto(url);await page.waitForFunction(()=>!!display&&!previewLoading&&!previewQueued&&!!outputPlanForCurrent());
    await page.evaluate(()=>{window.check={
     equal(a,b){if(a!==b)throw Error(`${a} !== ${b}`)},
@@ -22,6 +23,82 @@ const root=path.resolve(__dirname,'..');
    };});
    try{await test(page);assert.deepEqual(errors,[]);console.log('PASS '+name)}finally{await page.close()}
   }
+  await scenario('first visit guide, persisted dismissal and manual reopening',async page=>{
+   await page.waitForFunction(()=>document.getElementById('quick-guide').open);
+   assert.equal(await page.evaluate(()=>localStorage.getItem('fluixer.guide.seen')),'1');
+   await page.click('#tour-close');await page.waitForFunction(()=>!previewLoading&&!previewQueued);
+   await page.reload();await page.waitForFunction(()=>!!display&&!previewLoading&&!previewQueued);await page.waitForTimeout(150);
+   assert.equal(await page.locator('#quick-guide').evaluate(el=>el.open),false);
+   const help=page.getByRole('button',{name:'Help',exact:true});
+   const options=page.locator('#help-options');
+   await help.click();
+   assert(await options.isVisible());
+   const decoration=await options.evaluate(el=>{
+    const style=getComputedStyle(el);
+    return [style.borderTopWidth,style.backgroundColor,style.boxShadow];
+   });
+   assert.deepEqual(decoration,['0px','rgba(0, 0, 0, 0)','none']);
+   await help.press('Escape');
+   assert.equal(await options.isVisible(),false);
+   await help.click();
+   const [manual]=await Promise.all([page.waitForEvent('popup'),options.getByRole('link',{name:'Manual (DE)'}).click()]);
+   await manual.waitForLoadState();
+   assert.equal(await manual.locator('html').getAttribute('lang'),'de');
+   assert.equal(await manual.locator('article figure svg').count(),4);
+   await manual.close();
+   assert.equal(await options.isVisible(),false);
+   await help.click();await options.getByRole('button',{name:'Quick Guide'}).click();assert(await page.locator('#quick-guide').evaluate(el=>el.open));await page.click('#tour-close');
+   await page.evaluate(()=>localStorage.removeItem('fluixer.guide.seen'));await page.reload();await page.waitForFunction(()=>document.getElementById('quick-guide').open);
+   await page.click('#tour-close');
+   await page.addInitScript(()=>{Object.defineProperty(Storage.prototype,'getItem',{value(){throw Error('Storage blocked')}});Object.defineProperty(Storage.prototype,'setItem',{value(){throw Error('Storage blocked')}})});
+   await page.reload();await page.waitForFunction(()=>!!display&&!previewLoading&&!previewQueued);
+   assert.equal(await page.locator('#quick-guide').evaluate(el=>el.open),false);await help.click();await options.getByRole('button',{name:'Quick Guide'}).click();assert(await page.locator('#quick-guide').evaluate(el=>el.open));await page.click('#tour-close');
+  },true);
+  await scenario('axis clicks select nearest orthographic side without moving the model',async page=>{
+   for(const z of [.5,3])for(const side of [-1,1])for(const axis of [0,1,2]){
+    const point=await page.evaluate(({z,side,axis})=>{
+     yaw=side>0?-2.3:.7;pitch=side*.6;zoom=z;panX=21;panY=-13;draw();
+     window.beforeAxis={pipe:JSON.stringify(selectedPipe()),pattern:JSON.stringify(display.pattern_config),side:Math.sign(cameraBasis().back[axis]),yaw};
+     const rect=canvas.getBoundingClientRect(),a=viewAxisTriad(rect).axes[axis];
+     return {x:rect.left+a.labelX+4,y:rect.top+a.labelY-4};
+    },{z,side,axis});
+    await page.mouse.click(point.x,point.y);
+    await page.evaluate(({axis,z})=>{
+     check.near(cameraBasis().back[axis],beforeAxis.side);check.equal(zoom,z);check.equal(panX,21);check.equal(panY,-13);
+     check.equal(JSON.stringify(selectedPipe()),beforeAxis.pipe);check.equal(JSON.stringify(display.pattern_config),beforeAxis.pattern);
+     if(axis===2)check.equal(yaw,beforeAxis.yaw);
+     check.equal(brushStroke,null);check.equal(planeDrag,null);check.equal(dragging,null);
+    },{axis,z});
+   }
+  });
+  await scenario('pipe diameter warnings update and clear without blocking preview',async page=>{
+   await page.click('#tab-pipe');
+   await page.locator('#pipe-diameter').fill('10');await page.locator('#pipe-diameter').dispatchEvent('change');
+   await page.waitForFunction(()=>!previewLoading&&!previewQueued&&display.cylinder.diameter===10);
+   assert.match(await page.locator('#pipe-overlap-warning').textContent(),/Outer-wall/);
+   assert(await page.evaluate(()=>!!display.segments.length));
+   await page.evaluate(()=>{
+    printPreview={key:JSON.stringify([display.cylinder,innerDiameter]),model:{}};
+    syncPrintExport();check.equal($('print-export').disabled,false);
+   });
+   await page.locator('#pipe-inner').fill('7');await page.locator('#pipe-inner').dispatchEvent('input');
+   assert.match(await page.locator('#pipe-overlap-warning').textContent(),/Inner-wall/);
+   await page.evaluate(()=>{
+    syncPrintExport();check.equal($('print-export').disabled,true);
+    const controller=new AbortController();printRequest={controller};printPending=true;
+    check.equal(currentPrintPreview(),null);check.equal(controller.signal.aborted,true);
+   });
+   await page.locator('#pipe-inner').fill('2');await page.locator('#pipe-inner').dispatchEvent('input');
+   assert(!(await page.locator('#pipe-overlap-warning').textContent()).includes('Inner-wall'));
+   await page.evaluate(()=>{
+    printPreview={key:JSON.stringify([display.cylinder,innerDiameter]),model:{}};
+    syncPrintExport();check.equal($('print-export').disabled,false);
+   });
+   await page.locator('#pipe-diameter').fill('3');await page.locator('#pipe-diameter').dispatchEvent('change');
+   await page.waitForFunction(()=>!previewLoading&&!previewQueued&&display.cylinder.diameter===3);
+   assert.equal(await page.locator('#pipe-overlap-warning').textContent(),'');
+   await page.selectOption('#pipe-type','custom-step');assert.equal(await page.locator('#pipe-overlap-warning').textContent(),'');
+  });
   await scenario('CSV syntax, limits and forward-only preview',async page=>{
    await page.evaluate(()=>{
     const a=check,h='type,motor,direction,steps,speed,unit,seconds\n',settings={kGas:625,kLiquid:625,preAdd:0,lengthPer100Steps:10};

@@ -1,24 +1,23 @@
 (() => {
   const steps = [
-    {tab:'pipe', title:'1. Pipe', label:'Choose a curve', demo:'choose', text:'Open Pipeline Curve to view the available paths. STEP imports a path; Interactive lets you shape one.', focus:'Choose the path before adding a pattern.', role:'INPUT · 1 / 2'},
-    {tab:'pipe', title:'1. Pipe', label:'Adjust the dimensions', demo:'size', text:'Drag the size slider or enter an exact value. Radius / Width and Height set the overall size; inner and outer diameter describe the pipe.', focus:'Radius / Width and Height control the overall pipe dimensions.', role:'INPUT · 2 / 2'},
-    {tab:'pattern', title:'2. Pattern', label:'Paint on the plane · 2D', demo:'brush2d', text:'Choose Brush, then 2D. The plane opens and the brush is selected. Paint on the plane to create liquid segments; use the eraser to remove marks.', focus:'Brush → 2D → paint on the projection plane.', role:'PATTERN · 1 / 2'},
-    {tab:'pattern', title:'2. Pattern', label:'Paint on the pipe · 3D', demo:'brush3d', text:'Switch to 3D to paint directly on the visible pipe. The brush does not penetrate hidden pipe sections. Brush size appears beside the selected tool.', focus:'Paint the visible pipe; rotate the view to reach other sides.', role:'PATTERN · 2 / 2'},
-    {tab:'output', title:'3. Serial', label:'Connect a serial device', demo:'serial', text:'Click Connect, select the device in the browser port chooser and confirm. Choose Run Original or Run Compensated to output the current pattern.', focus:'Demonstration only — no device request or command is sent.', role:'OUTPUT · SIMULATION'},
-    {tab:'calibration', title:'4. Calib', label:'Photo calibration and curve refinement', demo:'reference', text:'Output the 100-step leveling pattern, photograph it, then open Photo Calibration. Import the photo, mark the 80 mm reference and inspect the detected endpoints. Apply the compensation, then drag a control point to refine the curve.', focus:'Example detection results demonstrate the compensation workflow.', role:'CALIBRATION'},
+    {tab:'pipe', title:'1. Pipe', label:'Choose a curve and set its dimensions', demo:'pipe', text:'Choose a path in Pipeline Curve. STEP imports a curve and Interactive lets you shape one. Set the radius or width and the height with the sliders or number fields.', focus:'Use the inner and outer diameters to match your pipe.'},
+    {tab:'pattern', title:'2. Pattern', label:'Choose a pattern type', demo:'pattern-type', text:'Open Pattern Type to choose the S preset, draw with Brush, or import an Image or STEP file.', focus:'Choose Brush to draw on the projection plane.'},
+    {tab:'pattern', title:'2. Pattern', label:'Draw in 2D', demo:'draw', text:'Choose 2D and paint on the projection plane. Hide the plane to see the resulting liquid segments.', focus:'The brush size slider appears beside the selected tool.'},
+    {tab:'output', title:'3. Serial', label:'Connect a serial device', demo:'serial', text:'Click Connect, select the device in the browser port chooser and confirm. Choose Run Original or Run Compensated to output the current pattern.', focus:'Demonstration only — no device request or command is sent.'},
+    {tab:'calibration', title:'4. Calibration', label:'Photo calibration and curve refinement', demo:'reference', text:'Output the 100-step leveling pattern, photograph it, then open Photo Calibration. Import the photo, mark the 80 mm reference and inspect the detected endpoints. Apply the compensation, then drag a control point to refine the curve.', focus:'Example detection results demonstrate the compensation workflow.'},
   ];
-  const help = document.createElement('button');
-  help.id='tour-help'; help.className='btn-icon'; help.type='button';
-  help.innerHTML='<img class="ico button-svg" src="/svg/help.svg" alt="" aria-hidden="true" draggable="false" />'; help.title='Quick Guide'; help.setAttribute('aria-label','Open Quick Guide');
+  const help = document.getElementById('tour-help');
+  const helpOptions = document.getElementById('help-options');
+  const guideButton = document.getElementById('help-guide');
   const dialog=document.createElement('dialog'); dialog.id='quick-guide'; dialog.setAttribute('aria-labelledby','tour-title');
   dialog.innerHTML=`<div class="tour-spotlight" aria-hidden="true"></div><div class="tour-cursor" aria-hidden="true"><img src="/svg/cursor.svg" alt="" draggable="false" /></div><div class="tour-target" aria-hidden="true"></div>
     <section class="tour-card">
-      <div class="tour-heading"><span id="tour-role"></span><button class="btn-icon" type="button" id="tour-close" aria-label="Close guide"><img class="ico button-svg" src="/svg/close.svg" alt="" aria-hidden="true" draggable="false" /></button></div>
+      <div class="tour-heading"><span id="tour-step-number"></span><button class="btn-icon" type="button" id="tour-close" aria-label="Close guide"><img class="ico button-svg" src="/svg/close.svg" alt="" aria-hidden="true" draggable="false" /></button></div>
       <div class="tour-progress" role="progressbar" aria-label="Guide progress" aria-valuemin="0" aria-valuemax="${steps.length}">${steps.map(()=>'<span aria-hidden="true"></span>').join('')}</div>
-      <div id="tour-content" aria-live="polite"><h2 id="tour-title"></h2><h3 id="tour-subtitle"></h3><p id="tour-text" class="note"></p><p id="tour-note" class="note"></p><div class="tour-demo-bar"><span id="tour-demo-caption"></span><button type="button" class="btn-icon" id="tour-replay" aria-label="Replay demonstration" title="Replay demonstration"><img class="ico button-svg" src="/svg/reset.svg" alt="" aria-hidden="true" draggable="false" /></button></div><div id="tour-focus"></div></div>
+      <div id="tour-content" aria-live="polite"><h2 id="tour-title"></h2><h3 id="tour-subtitle"></h3><p id="tour-text" class="note"></p><p id="tour-note" class="note"></p><div class="tour-demo-bar"><span id="tour-demo-caption"></span><button type="button" class="btn-icon reset-button" id="tour-replay" aria-label="Replay demonstration" title="Replay demonstration"><img class="ico button-svg" src="/svg/reset.svg" alt="" aria-hidden="true" draggable="false" /></button></div><div id="tour-focus"></div></div>
       <footer class="tour-actions"><button class="btn btn-outline" id="tour-back" type="button">Back</button><button class="btn btn-primary" id="tour-next" type="button">Next</button></footer>
     </section>`;
-  document.body.append(help,dialog);
+  document.body.append(dialog);
   const find=id=>dialog.querySelector('#'+id), card=dialog.querySelector('.tour-card'), spot=dialog.querySelector('.tour-spotlight');
   let index=0, saved=null, frame=null, animations=[], demoEpoch=0, demoRestore=[], phase='sidebar', internalCloses=0;
   const virtualCursor=dialog.querySelector('.tour-cursor'), targetRing=dialog.querySelector('.tour-target');
@@ -38,7 +37,7 @@
     dialog.dataset.phase=phase;
     const sidebar=document.querySelector('aside'), viewport=document.querySelector('.viewport');
     const region={sidebar,viewport,photo:$('calibration-dialog'),curve:curveCanvas}[phase];
-    const brushDemo=['brush2d','brush3d'].includes(steps[index].demo);
+    const brushDemo=steps[index].demo==='draw';
     const photo=phase==='photo';
     spot.hidden=(phase==='viewport'&&!brushDemo)||(photo&&!region.open);
     $('calibration-dialog').classList.toggle('tour-photo-active',photo);
@@ -63,9 +62,11 @@
     stopAnimations(); const step=steps[index];
     selectSidebarTab(step.tab);
     find('tour-title').textContent=step.title;find('tour-subtitle').textContent=step.label;
-    find('tour-role').textContent=step.role;find('tour-text').textContent=step.text;
+    const stepNumber = `${index+1} / ${steps.length}`;
+    find('tour-step-number').textContent=stepNumber;
+    find('tour-text').textContent=step.text;
     find('tour-focus').textContent=step.focus;
-    find('tour-note').textContent=step.tab==='calibration'&&$('tab-calibration').disabled?'Calib is available for Cylinder Helix and S-Curve only. This guide does not change your selected pipe.':'';
+    find('tour-note').textContent=step.tab==='calibration'&&$('tab-calibration').disabled?'Calibration is available for Cylinder Helix and S-Curve only. This guide does not change your selected pipe.':'';
     find('tour-back').disabled=index===0;find('tour-next').textContent=index===steps.length-1?'Finish':'Next';
     playDemo(step.demo);
     layout();
@@ -73,7 +74,7 @@
     animate(find('tour-content'),{opacity:[0,1],transform:['translateY(10px)','translateY(0)']});
     const progress=dialog.querySelector('.tour-progress');
     progress.setAttribute('aria-valuenow',String(index+1));
-    progress.setAttribute('aria-valuetext',`${index+1} / ${steps.length}`);
+    progress.setAttribute('aria-valuetext',stepNumber);
     [...progress.children].forEach((segment,i)=>segment.classList.toggle('is-complete',i<=index));
   }
   // Use normal control handlers and calculations. Restore the project on exit.
@@ -137,56 +138,58 @@
       const height=Math.min(list.options.length*28+4,innerHeight-24);
       Object.assign(list.style,{position:'fixed',left:Math.max(8,Math.min(rect.left,innerWidth-rect.width-8))+'px',top:Math.max(8,Math.min(rect.bottom,innerHeight-height-8))+'px',width:rect.width+'px',height:height+'px'});
       dialog.append(list);demoRestore.push(()=>list.remove());
-      if(value===null){await pause(850);return current();}
+      if(value===null){
+        await pause(850);
+        list.remove();
+        return current();
+      }
       const optionIndex=[...list.options].findIndex(option=>option.value===value);
       const ok=await point(list,description,()=>{list.value=value;setValue(id,value);},.45,(optionIndex+.5)/list.options.length);
       list.remove();if(ok)targetRing.hidden=true;return ok&&await settled();
     }
     async function run() {
       if(!await settled())return;
-      if(kind==='choose') {
+      if(kind==='pipe') {
         if(!await selectOption('pipe-type',null,'Open Pipeline Curve'))return;
         targetRing.hidden=true;
-        caption.textContent='Available pipe curves';
-      } else if(kind==='size') {
-        await point('pipe-radius','Pipe width / radius');
-        if(current())await point('pipe-height','Pipe height');
-      } else if(kind==='brush2d'||kind==='brush3d') {
-        if(!await selectOption('pattern-type','brush','Choose Brush'))return;
-        if(!await selectOption('brush-mode',kind==='brush2d'?'2d':'3d',kind==='brush2d'?'Choose 2D':'Choose 3D'))return;
+        if($('pipe-radius').getClientRects().length && !await point('pipe-radius','Pipe width / radius'))return;
+        if($('pipe-height').getClientRects().length)await point('pipe-height','Pipe height');
+      } else if(kind==='pattern-type') {
+        await selectOption('pattern-type','brush','Choose Brush');
+      } else if(kind==='draw') {
+        if($('pattern-type').value!=='brush'){
+          setValue('pattern-type','brush');
+          if(!await settled())return;
+        }
+        if(!await selectOption('brush-mode','2d','Choose 2D'))return;
         setPhase('viewport');
-        const group=kind==='brush2d'?'brush':'spatial',pen=$(group+'-pen');
+        const pen=$('brush-pen');
         if(!await point(pen,'Select the brush',()=>{if(pen.ariaPressed!=='true')pen.click();}))return;
-        if(!await point('preview','Draw directly in the view'))return;
+        if(!await point('preview','Paint on the projection plane'))return;
         const rect=canvas.getBoundingClientRect();
-        let previous=null,stamp=null,mapping=null;
-        const radius=Math.max(1,Number($(group+'-size').value)/2);
-        if(kind==='brush2d')mapping=brushPlaneMapping();
-        else stamp={radius,erase:false,map:spatialHitMap(display,rect,createProjector(rect.width,rect.height),viewScale(rect.width,rect.height))};
-        if(kind==='brush2d'&&!mapping)throw Error('Projection plane is not available');
+        const mapping=brushPlaneMapping();
+        if(!mapping)throw Error('Projection plane is not available');
+        const radius=Math.max(1,Number($('brush-size').value)/2);
+        let previous=null;
         for(let i=0;i<=32&&current();i++){
           const t=i/32;
-          if(mapping){
-            const p=[60+136*t,128+36*Math.sin(t*Math.PI*2)];
-            virtualCursor.style.left=(rect.left+mapping.o[0]+mapping.ax*p[0]+mapping.bx*p[1])+'px';
-            virtualCursor.style.top=(rect.top+mapping.o[1]+mapping.ay*p[0]+mapping.by*p[1])+'px';
-            brushLine(previous||p,p,radius,false);previous=p;paintBrush();updateBrushPreview();
-          }else{
-            const x=rect.width*(.35+.3*t),y=rect.height*.5;
-            virtualCursor.style.left=(rect.left+x)+'px';virtualCursor.style.top=(rect.top+y)+'px';
-            if(applySpatialMarks(spatialStamp(x,y,stamp),false))scheduleSpatialRefresh();
-          }
+          const p=[60+136*t,128+36*Math.sin(t*Math.PI*2)];
+          virtualCursor.style.left=(rect.left+mapping.o[0]+mapping.ax*p[0]+mapping.bx*p[1])+'px';
+          virtualCursor.style.top=(rect.top+mapping.o[1]+mapping.ay*p[0]+mapping.by*p[1])+'px';
+          brushLine(previous||p,p,radius,false);
+          previous=p;
+          paintBrush();
+          updateBrushPreview();
           await new Promise(resolve=>setTimeout(resolve,reduced()?5:45));
         }
         if(!current())return;
-        if(mapping){clearTimeout(brushPreviewTimer);brushPreviewTimer=null;flushBrushPreview();}
-        else await loadDisplay();
-        if(!await settled()||!current())return;
-        if(kind==='brush2d'&&planeVisible){
-          if(!await point('plane-toggle','Hide the projection plane',()=>{
-            if(planeVisible)$('plane-toggle').click();
-          }))return;
-        }
+        clearTimeout(brushPreviewTimer);
+        brushPreviewTimer=null;
+        flushBrushPreview();
+        if(!await settled())return;
+        if(planeVisible)await point('plane-toggle','Hide the projection plane',()=>{
+          if(planeVisible)$('plane-toggle').click();
+        });
       } else if(kind==='serial') {
         await point('serial-connect','Click Connect — demonstration only');
         if(epoch===demoEpoch)await point('serial-compensated','After selecting your port, run compensated data');
@@ -246,11 +249,31 @@
     run().catch(error=>{if(epoch===demoEpoch)caption.textContent='Guide paused: '+error.message;});
   }
   function available(){return !projectBusy&&!previewLoading&&!calibrationPreview.reading&&!csvReading&&!exporting&&!interactiveDrag&&!obstacleDrag&&!brushStroke&&!planeDrag;}
-  function sync(){help.disabled=!available();}
+  const seenKey='fluixer.guide.seen';
+  let autoPending=false, autoScheduled=false;
+  try { autoPending=localStorage.getItem(seenKey)!=='1'; } catch {}
+  function sync(){
+    guideButton.disabled=!available();
+    if(!autoPending||autoScheduled||!display||!available()||previewQueued||document.querySelector('dialog[open]'))return;
+    autoScheduled=true;
+    queueMicrotask(()=>{
+      autoScheduled=false;
+      // Another tab may have opened the guide while this page was loading.
+      try { if(localStorage.getItem(seenKey)==='1'){autoPending=false;return;} } catch {autoPending=false;return;}
+      if(autoPending&&display&&available()&&!previewQueued&&!document.querySelector('dialog[open]'))open();
+    });
+  }
   function open(){
     if(dialog.open||!available())return;
+    if(helpOptions.matches(':popover-open')){
+      helpOptions.hidePopover();
+      help.focus();
+    }
     saved={photoRestore:FluixerCalibration.beginGuide(),edit:captureEditState(),runtime:{importedCsv,calibration:{...calibrationPreview},compensatedPreview,planeVisible,planeTool:$('plane-tool').value,brushErase,spatialErase,animationProgress,yaw,pitch,zoom,panX,panY},focus:document.activeElement,tabs:sidebarTabKeys.map(key=>({key,hidden:$('panel-'+key).hidden,selected:$('tab-'+key).ariaSelected,tabIndex:$('tab-'+key).tabIndex})),scroll:[...document.querySelectorAll('.sidebar-panel')].map(el=>[el,el.scrollTop])};
-    stopAnimation();importedCsv=null;stopCalibPreview(false);index=0;dialog.showModal();showStep();find('tour-next').focus();
+    stopAnimation();importedCsv=null;stopCalibPreview(false);index=0;dialog.showModal();
+    autoPending=false;
+    try { localStorage.setItem(seenKey,'1'); } catch {}
+    showStep();find('tour-next').focus();
   }
   function close(){if(dialog.open)dialog.close();}
   dialog.addEventListener('close',()=>{
@@ -276,7 +299,9 @@
     syncViewEditTools();requestViewDraw();saved.focus?.focus();saved=null;sync();
   });
   find('tour-replay').addEventListener('click',()=>{stopAnimations();layout();playDemo(steps[index].demo);});
-  help.addEventListener('click',open);find('tour-close').addEventListener('click',close);
+  guideButton.addEventListener('click',open);
+  helpOptions.querySelector('a').addEventListener('click',()=>helpOptions.hidePopover());
+  find('tour-close').addEventListener('click',close);
   find('tour-back').addEventListener('click',()=>{if(index>0){index--;showStep();}});
   find('tour-next').addEventListener('click',()=>{if(index===steps.length-1)close();else{index++;showStep();}});
   dialog.addEventListener('keydown',event=>{

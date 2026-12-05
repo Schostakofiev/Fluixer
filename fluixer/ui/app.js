@@ -541,6 +541,40 @@ function cameraBasis(azimuth = yaw, elevation = pitch) {
   // right x up = back; this is a right-handed camera frame (determinant +1).
   return { right, up, back };
 }
+function viewAxisTriad(rect) {
+  const {right,up,back}=cameraBasis(), anchor=[rect.width-50,rect.height-48];
+  return {anchor,axes:['X','Y','Z'].map((label,index)=>{
+    const x=anchor[0]+22*right[index],y=anchor[1]-22*up[index];
+    const collapsed=Math.hypot(x-anchor[0],y-anchor[1])<3;
+    return {index,label,color:['#ae5947','#55815b','#47778e'][index],x,y,collapsed,
+      text:collapsed?(back[index]>0?'⊙ ':'⊗ ')+label:label,
+      labelX:collapsed?anchor[0]-12:x+3,labelY:collapsed?anchor[1]+17:y-3};
+  })};
+}
+function viewAxisAt(x,y,rect) {
+  const {anchor,axes}=viewAxisTriad(rect);
+  return axes.map(axis=>{
+    const labelDistance=Math.hypot(x-axis.labelX-(axis.collapsed?12:4),y-axis.labelY+4);
+    let distance=labelDistance;
+    if(!axis.collapsed){
+      const dx=axis.x-anchor[0],dy=axis.y-anchor[1],t=Math.max(.35,Math.min(1,((x-anchor[0])*dx+(y-anchor[1])*dy)/(dx*dx+dy*dy)));
+      distance=Math.min(distance,Math.hypot(x-anchor[0]-t*dx,y-anchor[1]-t*dy));
+    }
+    return {axis,distance};
+  }).filter(hit=>hit.distance<=8).sort((a,b)=>a.distance-b.distance)[0]?.axis;
+}
+function alignViewAxis(index) {
+  const positive=cameraBasis().back[index]>=0;
+  if(index===2)pitch=positive?Math.PI/2:-Math.PI/2;
+  else {pitch=0;yaw=index===0?(positive?-Math.PI/2:Math.PI/2):(positive?Math.PI:0);}
+  requestViewDraw();
+}
+canvas.addEventListener('pointerdown',event=>{
+  if(event.button!==0||event.isPrimary===false||dragging||planeDrag||brushStroke||spatialStroke||obstacleDrag||interactiveDrag)return;
+  const rect=canvas.getBoundingClientRect(),axis=viewAxisAt(event.clientX-rect.left,event.clientY-rect.top,rect);
+  if(!axis)return;
+  event.preventDefault();event.stopImmediatePropagation();alignViewAxis(axis.index);
+},true);
 function modelFrame() {
   if (display?.bounds) {
     const [a, b] = display.bounds;
@@ -609,6 +643,7 @@ function drawWorldGrid(rect, projectPoint) {
   ctx.restore();
 }
 function draw() {
+  syncPipeOverlapWarning();
   syncPrintExport();
   syncCurrentOutput();
   if (viewDrawFrame !== null) {
@@ -624,28 +659,12 @@ function draw() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, rect.width, rect.height);
   drawWorldGrid(rect, projectPoint);
-  // World-axis triad uses the same projection as the geometry, never mirrors data.
-  const center = modelFrame().center,
-    origin = projectPoint(center),
-    anchor = [rect.width - 50, rect.height - 48];
+  // Drawing and picking share CSS-pixel geometry, independent of camera zoom.
+  const {anchor,axes}=viewAxisTriad(rect);
   ctx.font = canvasFont(11);
   ctx.lineWidth = 1.5;
-  for (const [point, label, color] of [
-    [center.map((v, i) => v + (i === 0 ? 10 : 0)), 'X', '#ae5947'],
-    [center.map((v, i) => v + (i === 1 ? 10 : 0)), 'Y', '#55815b'],
-    [center.map((v, i) => v + (i === 2 ? 10 : 0)), 'Z', '#47778e'],
-  ]) {
-    const end = projectPoint(point),
-      dx = end[0] - origin[0],
-      dy = end[1] - origin[1];
-    const scale = viewScale(rect.width, rect.height);
-    const x = anchor[0] + (dx / scale) * 2.2,
-      y = anchor[1] + (dy / scale) * 2.2;
-    if (Math.hypot(x - anchor[0], y - anchor[1]) < 3) {
-      ctx.fillStyle = color;
-      ctx.fillText((end[2] < origin[2] ? '⊙ ' : '⊗ ') + label, anchor[0] - 12, anchor[1] + 17);
-      continue;
-    }
+  for (const {x,y,label,color,collapsed,text,labelX,labelY} of axes) {
+    if(collapsed){ctx.fillStyle=color;ctx.fillText(text,labelX,labelY);continue;}
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -750,7 +769,7 @@ function drawCurveEndpoints(segments,projectPoint) {
 function syncPrintExport() {
   const button=$('print-export');
   button.hidden=renderMode!=='print';
-  button.disabled=printExporting || printPending || previewLoading || projectBusy || !display || interactivePreviewDirty || printPreview?.key!==JSON.stringify([display?.cylinder,innerDiameter]);
+  button.disabled=!!pipeOverlapCache?.overlap.inner || printExporting || printPending || previewLoading || projectBusy || !display || interactivePreviewDirty || printPreview?.key!==JSON.stringify([display?.cylinder,innerDiameter]);
   button.setAttribute('aria-busy',String(printExporting));
 }
 $('print-export').addEventListener('click',async()=>{
@@ -773,6 +792,7 @@ function cancelPrintPreview() {
   $('view-print').setAttribute('aria-busy','false');
 }
 function currentPrintPreview() {
+  if(pipeOverlapCache?.overlap.inner){cancelPrintPreview();return null;}
   if (renderMode!=='print' || $('pipe-type').value === 'cylinder' || (display.cylinder.type || 'cylinder') === 'cylinder') return null;
   const key=JSON.stringify([display.cylinder,innerDiameter]);
   if(printRequest && printRequest.key!==key)cancelPrintPreview();
@@ -799,6 +819,22 @@ function currentPrintPreview() {
       });
   }
   return null;
+}
+let pipeOverlapCache=null;
+function syncPipeOverlapWarning() {
+  const node=$('pipe-overlap-warning'),kind=$('pipe-type').value;
+  const outer=Number($('pipe-diameter').value),inner=innerDiameter;
+  if(!display||(kind==='custom-step'&&!pipeStepSource)||!(outer>inner&&inner>0)) {node.textContent='';pipeOverlapCache=null;return;}
+  if(interactiveDrag)return;
+  const editable=kind==='interactive',key=editable?JSON.stringify(interactivePoints):display;
+  if(!editable&&(display.cylinder.type||'cylinder')!==kind){node.textContent='';pipeOverlapCache=null;return;}
+  if(pipeOverlapCache?.key===key&&pipeOverlapCache.outer===outer&&pipeOverlapCache.inner===inner)return;
+  const points=editable?interactiveSamples(interactivePoints).map(sample=>sample.point):display.segments.flatMap(segment=>segment.points);
+  const overlap=FluixerInteractive.pipeOverlap(points,outer,inner);
+  node.dataset.severity=overlap.inner?'error':'warning';
+  node.textContent=overlap.inner?'Inner-wall self-intersection. Not printable. Reduce the inner diameter or increase curve spacing.'
+    :overlap.outer?'Outer-wall self-intersection. Allowed in 3D Print mode if the inner channel remains clear.' : '';
+  pipeOverlapCache={key,outer,inner,overlap};
 }
 function syncRenderControls() {
   const printDisabled = $('pipe-type').value === 'cylinder';
@@ -2621,6 +2657,7 @@ canvas.addEventListener('pointerdown',e=>{
       startInteractiveSolve(solver,interactiveTool);
       interactiveDrag.id=e.pointerId;interactiveDrag.released=false;
       interactiveDrag.holdStart=performance.now();
+      interactiveDrag.spanRate=48/viewScale(rect.width,rect.height); // 48 screen pixels of length per second.
       canvas.setPointerCapture(e.pointerId);
     }
     catch(error){status(error.message,true);}
@@ -2674,7 +2711,10 @@ function advanceInteractive(time=performance.now()) {
         ? d.axis.size/Math.hypot(d.axis.dx,d.axis.dy) : 1/d.scale;
       d.solver.grabStep=540*elapsed*worldPerPixel;
     }
-    if(d.solver.spanEdit&&!d.released)FluixerInteractive.setSpanDuration(d.solver,(start-d.holdStart)/1000);
+    if(d.solver.spanEdit){
+      d.solver.spanStep=d.spanRate*elapsed/3;
+      if(!d.released)FluixerInteractive.setSpanDuration(d.solver,(start-d.holdStart)/1000,d.spanRate);
+    }
     // Physics continues while the pointer is stationary and after release.
     // Bound the work per paint; pointer events only update the grab target.
     for(let substep=0;substep<(grabbing?1:3);substep++) {
@@ -2708,7 +2748,7 @@ function finishInteractiveDrag(e) {
   if(d.released)return; // Releasing capture after pointerup is not cancellation.
   e.preventDefault();e.stopImmediatePropagation();
   if(e.type==='pointercancel' || e.type==='lostpointercapture') {cancelInteractiveDrag();return;}
-  if(d.solver.spanEdit)FluixerInteractive.setSpanDuration(d.solver,(performance.now()-d.holdStart)/1000);
+  if(d.solver.spanEdit)FluixerInteractive.setSpanDuration(d.solver,(performance.now()-d.holdStart)/1000,d.spanRate);
   d.released=true;
   if(canvas.hasPointerCapture(d.id))canvas.releasePointerCapture(d.id);
 }
@@ -3874,6 +3914,8 @@ function selectSidebarTab(key, focus = false) {
     csvPreviewMetrics();syncAppControls();draw();
   }
   if (enteringCalib) {
+    planeVisible = false;
+    $('plane-tool').value = '';
     calibrationPreview.previousProgress=animationProgress;
     calibrationPreview.active=true;
     calibrationPreview.pending=true;

@@ -128,7 +128,7 @@ select.inp {
   opacity: 0.4;
   cursor: not-allowed;
 }
-:where(button, input, select, canvas):focus-visible {
+:where(button, input, select, canvas, a.btn):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -391,6 +391,7 @@ canvas:active {
   z-index: 2;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
   padding: 8px;
   border-radius: var(--r-md);
@@ -415,7 +416,6 @@ canvas:active {
 .view-tools .btn-icon,
 .render-modes .btn-icon,
 #view-compensated,
-#reset,
 .playback-controls .btn-icon {
   border-radius: var(--r-pill);
   background: var(--surface);
@@ -625,9 +625,9 @@ aside {
   padding-bottom: 8px;
 }
 .sidebar-tabs button {
-  flex: 8;
-  min-width: 0;
-  padding: 8px 2px;
+  flex: 1 1 auto;
+  min-width: max-content;
+  padding: 8px 6px;
   border: 0;
   border-radius: var(--r-pill);
   background: transparent;
@@ -635,7 +635,7 @@ aside {
   font: 400 11px var(--f-mono);
   cursor: pointer;
 }
-/* Short divider between Output and Calib; independent of tab order. */
+/* Short divider between Output and Calibration; independent of tab order. */
 .sidebar-tabs #tab-output + #tab-calibration,
 .sidebar-tabs #tab-calibration + #tab-output {
   position: relative;
@@ -684,10 +684,12 @@ aside {
 .calibration-photo-controls label {
   margin: 10px 0 10px;
 }
+#help-options:popover-open,
 .sidebar-panel .pair,
 .project-menu-panel .pair {
   gap: 8px;
 }
+#help-options .btn,
 .project-menu-panel .btn,
 .sidebar-panel .btn,
 .sidebar-panel .inp {
@@ -723,8 +725,9 @@ aside {
   .sidebar-panel .slider {
     margin: 12px 0;
   }
+  #help-options .btn,
   .project-menu-panel .btn,
-.sidebar-panel .btn,
+  .sidebar-panel .btn,
   .sidebar-panel .inp {
     min-height: 30px;
     padding: 4px 8px;
@@ -812,23 +815,25 @@ aside {
   min-width: 0;
   margin: 0;
 }
-/* Shared Reset states; compact variants keep the section-heading dimensions. */
+/* All reset actions share the compact icon style. */
 .reset-button:hover:not(:disabled) {
   opacity: 0.8;
 }
 .reset-button:active:not(:disabled) {
   opacity: 0.6;
 }
-.sidebar-section-heading .reset-button--compact {
+.btn-icon.reset-button {
   flex: 0 0 16px;
   width: 16px;
   height: 16px;
   min-height: 16px;
+  min-width: 16px;
   padding: 0;
   margin: 0;
   border: 0;
+  background: transparent;
 }
-.reset-button--compact .ico {
+.reset-button .ico {
   width: 16px;
   height: 16px;
 }
@@ -971,6 +976,7 @@ button[aria-pressed="true"] > .button-svg { filter: invert(1); }
 }
 /* Compact controls do not override the shared label spacing. */
 @media (max-height: 800px) {
+  #help-options .btn,
   #panel-output .inp,
   #panel-output .btn {
     min-height: 30px;
@@ -1053,3 +1059,6 @@ button[aria-pressed="true"] > .button-svg { filter: invert(1); }
   margin-left: auto;
 }
 .btn-primary > .button-svg { filter: invert(1); }
+
+#pipe-overlap-warning { color: var(--warning); }
+#pipe-overlap-warning[data-severity="error"] { color: var(--error); }

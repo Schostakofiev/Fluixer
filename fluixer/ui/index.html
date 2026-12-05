@@ -79,7 +79,7 @@
             aria-selected="false"
             tabindex="-1"
           >
-            Calib
+            Calibration
           </button>
         </nav>
         <div id="panel-pattern" class="sidebar-panel" role="tabpanel" aria-labelledby="tab-pattern" hidden>
@@ -158,7 +158,7 @@
             <div class="sidebar-section-heading">
               <h2>Pipe</h2>
               <button
-                class="btn-icon reset-button--compact reset-button"
+                class="btn-icon reset-button"
                 id="pipe-reset"
                 type="button"
                 aria-label="Reset Pipe"
@@ -311,6 +311,7 @@
               </div>
             </div>
             </fieldset>
+            <p class="note" id="pipe-overlap-warning" role="status" aria-live="polite"></p>
             <div id="pipe-wind-field">
               <label id="pipe-wind-label" for="pipe-wind">Windings</label>
               <div class="slider-number-row">
@@ -361,7 +362,7 @@
             <div class="sidebar-section-heading">
               <h2>Geometric Compensation</h2>
               <button
-                class="btn-icon reset-button--compact reset-button"
+                class="btn-icon reset-button"
                 id="curve-reset"
                 type="button"
                 aria-label="Reset Geometric Compensation"
@@ -493,7 +494,7 @@
                 </button>
               </div>
             </div>
-            <button class="btn-trailing-icon btn btn-outline reset-button" id="reset" type="button">Reset View<img class="ico button-svg" src="/svg/reset.svg" alt="" aria-hidden="true" draggable="false" /></button>
+            <button class="btn-icon reset-button" id="reset" type="button" title="Reset View" aria-label="Reset View"><img class="ico button-svg" src="/svg/reset.svg" alt="" aria-hidden="true" draggable="false" /></button>
           </div>
         </div>
           <div id="view-edit-tools" class="view-tools view-tools-left" hidden>
@@ -717,7 +718,7 @@
           </select>
           <div class="sidebar-section-heading calibration-parameters-heading">
             <h2>Parameters</h2>
-            <button class="btn-icon reset-button--compact reset-button" id="calibration-parameters-reset" type="button" aria-label="Reset Parameters" title="Reset Parameters">
+            <button class="btn-icon reset-button" id="calibration-parameters-reset" type="button" aria-label="Reset Parameters" title="Reset Parameters">
               <img class="ico button-svg" src="/svg/reset.svg" alt="" aria-hidden="true" draggable="false" />
             </button>
           </div>
@@ -747,5 +748,12 @@
         </div>
       </fieldset>
     </dialog>
+    <button id="tour-help" class="btn-icon" type="button" popovertarget="help-options" aria-label="Help" title="Help">
+      <img class="ico button-svg" src="/svg/help.svg" alt="" draggable="false" />
+    </button>
+    <div id="help-options" popover="auto" role="group" aria-label="Help options">
+      <button class="btn btn-outline" id="help-guide" type="button">Quick Guide</button>
+      <a class="btn btn-outline" href="/manual-de.html" hreflang="de" target="_blank" rel="noopener">Manual (DE)</a>
+    </div>
   </body>
 </html>

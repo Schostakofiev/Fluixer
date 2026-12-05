@@ -45,3 +45,37 @@ assert.equal(referenceScale([{x:220,y:10},{x:20,y:10}]).mmPerPixel,.4);
 assert.throws(()=>referenceScale([]));
 assert.throws(()=>referenceScale([{x:5,y:5},{x:5,y:5}]));
 console.log('PASS: 80mm two-point Euclidean scale, reversed endpoints and invalid reference rejection.');
+
+
+// Adjacent turns retain the same hue through their dark seams. Each dark, nearly
+// neutral meniscus ends at a known x; short reflections protrude farther right.
+{
+  const w = 360, h = 180, pitch = 18;
+  const data = new Uint8ClampedArray(w * h * 4);
+  const tips = [204, 200, 190, 195, 187, 180];
+  for (let y = 0; y < h; y++) {
+    const row = Math.floor((y - 27) / pitch);
+    const offset = (y - 27) % pitch;
+    for (let x = 0; x < w; x++) {
+      let rgb = [208, 210, 208];
+      if (x < 75 && y % 9 < 4) rgb = [50, 80, 93];
+      if (row >= 0 && row < tips.length && x >= tips[row] - 50) {
+        if (x <= tips[row] - 3) rgb = offset === 0 ? [107, 127, 107] : [184, 220, 184];
+        else if (x <= tips[row]) rgb = [116, 119, 117];
+        else if (offset === 2 && x < tips[row] + 6) rgb = [184, 220, 184];
+      }
+      data.set([...rgb, 255], (y * w + x) * 4);
+    }
+  }
+  const picked = api.pickedSettings(data, w, h, 174, 37);
+  const auto = api.autoSettings(data, w, h);
+  for (const settings of [picked, auto]) {
+    const found = api.detect(data, w, h, settings);
+    assert.equal(found.length, tips.length, 'one endpoint per touching liquid turn');
+    found.forEach((point, row) => {
+      assert(Math.abs(point.x - tips[row]) <= 1, 'endpoint includes the low-chroma meniscus');
+      assert(Math.abs(point.y - (27 + row * pitch + pitch / 2)) <= 2, 'endpoint is on its row');
+    });
+  }
+}
+console.log('PASS: touching turns, pale liquid, dark menisci and isolated reflections.');

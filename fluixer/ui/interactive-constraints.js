@@ -218,9 +218,14 @@
     return state;
   }
 
-  function setSpanDuration(state,seconds) {
+  function setSpanDuration(state,seconds,rate=null) {
     const t=state.spanEdit;
     if(!t||!Number.isFinite(seconds)||seconds<0)throw Error('Invalid hold duration');
+    if(rate!==null){
+      if(!Number.isFinite(rate)||rate<=0)throw Error('Invalid span rate');
+      t.desired=Math.max(t.chord,Math.min(t.limit,t.initial+(t.loosen?1:-1)*rate*seconds));
+      return;
+    }
     t.desired=t.loosen?Math.min(t.limit,t.initial*(1+.05*seconds))
       :t.chord+(t.initial-t.chord)*Math.pow(.8,seconds);
   }
@@ -266,7 +271,7 @@
     if(state.taut)return state.points;
     const {points,previous,mass,diameter,grab}=state;
     if(state.spanEdit) {
-      const t=state.spanEdit,next=t.target+Math.sign(t.desired-t.target)*Math.min(Math.abs(t.desired-t.target),diameter*.025);
+      const t=state.spanEdit,next=t.target+Math.sign(t.desired-t.target)*Math.min(Math.abs(t.desired-t.target),state.spanStep??diameter*.025);
       for(let i=t.a;i<t.b;i++)state.rest[i]*=next/t.target;
       t.target=next;
     }
@@ -334,6 +339,42 @@
     return result;
   }
 
-  const api={obstacleCollides,length,at,segmentDistance,collides,create,createTension,createSlack,setSpanDuration,step,resize,minimumLength};
+  // Advisory sweep check on the displayed centerline; connected neighbours
+  // are excluded by material distance. Exact touching is not penetration.
+  function pipeOverlap(points,outer,inner) {
+    const result={outer:false,inner:false,bend:false};
+    if(!(outer>0)||!(inner>0)||inner>=outer||points.length<3)return result;
+    const segments=[];let along=0;
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i],size=norm(sub(b,a));
+      if(size<1e-9)continue;
+      segments.push({a,b,size,start:along,index:segments.length,lo:a.map((v,k)=>Math.min(v,b[k])),hi:a.map((v,k)=>Math.max(v,b[k]))});along+=size;
+    }
+    const tolerance=Math.min(.02,outer*.002);
+    // A swept section also folds when its radius exceeds the local bend radius.
+    for(let i=1;i<segments.length;i++){
+      const a=segments[i-1].a,b=segments[i].a,c=segments[i].b,u=sub(b,a),v=sub(c,b);
+      const cross=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],area=norm(cross);
+      if(area<1e-12)continue;
+      const radius=norm(u)*norm(v)*norm(sub(c,a))/(2*area);
+      if(radius<outer/2-tolerance){result.outer=true;result.bend=true;}
+      if(radius<inner/2-tolerance)result.inner=true;
+    }
+    if(result.inner)return result;
+    const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+    for(const s of segments)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],s.lo[k]);hi[k]=Math.max(hi[k],s.hi[k]);}
+    let axis=0;for(let k=1;k<3;k++)if(hi[k]-lo[k]>hi[axis]-lo[axis])axis=k;
+    const sorted=segments.slice().sort((a,b)=>a.lo[axis]-b.lo[axis]);
+    for(let i=0;i<sorted.length;i++)for(let j=i+1;j<sorted.length;j++){
+      const a=sorted[i],b=sorted[j];
+      if(b.lo[axis]-a.hi[axis]>=outer)break;
+      if(Math.abs(a.index-b.index)<=1||a.lo.some((v,k)=>v-b.hi[k]>=outer||b.lo[k]-a.hi[k]>=outer))continue;
+      const hit=closest(a.a,a.b,b.a,b.b),gap=Math.abs(a.start+hit.s*a.size-b.start-hit.t*b.size);
+      if(gap>Math.PI*outer/2 && hit.distance<outer-tolerance)result.outer=true;
+      if(gap>Math.PI*inner/2 && hit.distance<inner-tolerance){result.outer=true;result.inner=true;return result;}
+    }
+    return result;
+  }
+  const api={pipeOverlap,obstacleCollides,length,at,segmentDistance,collides,create,createTension,createSlack,setSpanDuration,step,resize,minimumLength};
   if(typeof module!=='undefined')module.exports=api;else root.FluixerInteractive=api;
 })(typeof window==='undefined'?{}:window);

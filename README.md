@@ -1,4 +1,4 @@
-# Fluixer 0.3.6
+# Fluixer 1.0.0
 
 A design tool to simulate and export csv of Fluixel, an information visualisation method based on liquid segments.
 https://fluixer-production.up.railway.app/

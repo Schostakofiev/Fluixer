@@ -146,3 +146,17 @@ for(const scale of [.5,1,4,10])for(const direction of [[1,0,0],[0,1,0],[0,0,1],[
   assert(Math.abs(travel-2)<.01,'screen-space grab speed must be independent of zoom and direction');
 }
 console.log('PASS: screen-space drag rate across scales and viewing directions.');
+
+for(const create of [c.createTension,c.createSlack]) {
+ for(const scale of [2,4,8]) {
+  const rope=create(arches,{...options,target:c.length(arches),pins:[0,32,64],u:16});
+  c.setSpanDuration(rope,.1,48/scale);
+  assert(Math.abs(Math.abs(rope.spanEdit.desired-rope.spanEdit.initial)*scale-4.8)<1e-8);
+  const desired=rope.spanEdit.desired;
+  rope.spanStep=.01;
+  c.step(rope,null);
+  assert(Math.abs(Math.abs(rope.spanEdit.target-rope.spanEdit.initial)-.01)<1e-8);
+  assert.equal(rope.spanEdit.desired,desired);
+ }
+}
+console.log('PASS: span edit screen rate and bounded solver advance');

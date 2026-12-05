@@ -179,6 +179,7 @@ ASSETS = {name:'text/javascript; charset=utf-8' for name in (
     'serial-controller.js','csv-commands.js','app.js','history.js','image-input.js',
     'visual-calibration.js','pipe-renderer.js')}
 ASSETS.update({'':'text/html; charset=utf-8','style.css':'text/css; charset=utf-8',
+    'manual-de.html':'text/html; charset=utf-8',
     'motion-LICENSE.txt':'text/plain; charset=utf-8','images/calibration-guide.jpg':'image/jpeg'})
 for pattern,mime in [('css/*.css','text/css; charset=utf-8'),('svg/*.svg','image/svg+xml'),
                      ('fonts/open/*.ttf','font/ttf'),('fonts/open/*.txt','text/plain; charset=utf-8')]:
